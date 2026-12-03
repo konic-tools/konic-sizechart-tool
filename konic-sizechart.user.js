@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Konic Size Chart Tool
 // @namespace    https://github.com/phatnguyen3394/konic-sizechart-tool
-// @version      0.1.1
+// @version      0.1.2
 // @description  1-click: tạo/cập nhật size chart ShopBase từ Google Sheet, rồi gắn tag size chart cho sản phẩm bằng Bulk Update.
 // @author       Konic
 // @match        https://*.onshopbase.com/admin/*
@@ -43,7 +43,7 @@
   // 1. CONFIG
   // ===========================================================================
   const CONFIG = {
-    version: '0.1.1',
+    version: '0.1.2',
     sheet: {
       // Tên cột trong Sheet (so sánh không phân biệt hoa thường, bỏ khoảng trắng 2 đầu).
       styleHeaders: ['product type', 'style'],
@@ -68,7 +68,7 @@
         fieldDefault: 'Product tag',
         opEqual: 'is equal to',
         addActionButton: 'Add action',
-        addActionModalTitle: 'Add action',
+        selectAction: 'Select an action',
         actionAddTags: 'Add tags',
         applyBulkButton: 'Apply bulk update',
         previewTitle: 'Preview Bulk Update',
@@ -701,6 +701,35 @@
       await Dom.waitFor(() => !dialog.isConnected || !Dom.isVisible(dialog), 'đóng popup Source code');
     },
 
+    /**
+     * Đổi trường lọc từ "Product tag" (mặc định) sang "Product type", điều kiện giữ "is equal to".
+     * Chạy được cả khi ShopBase dùng <select> thật lẫn dropdown tự vẽ.
+     */
+    async setFilterField() {
+      const selected = (s) => (s.options[s.selectedIndex] ? s.options[s.selectedIndex].textContent : '');
+      const natives = Array.from(document.querySelectorAll('select')).filter(Dom.isVisible);
+      const fieldSel = natives.find((s) => Array.from(s.options).some((o) => Core.textMatches(o.textContent, T.fieldProductType)));
+      if (fieldSel) {
+        Log.debug('Filter dùng <select> thật');
+        if (!Core.textMatches(selected(fieldSel), T.fieldProductType)) await Dom.choose(fieldSel, T.fieldProductType, 'trường lọc');
+        const opSel = natives.find((s) => s !== fieldSel && Array.from(s.options).some((o) => Core.textMatches(o.textContent, T.opEqual)));
+        if (opSel && !Core.textMatches(selected(opSel), T.opEqual)) await Dom.choose(opSel, T.opEqual, 'điều kiện');
+        return;
+      }
+      Log.debug('Filter dùng dropdown tự vẽ');
+      if (!Dom.findByText(T.fieldProductType)) {
+        const fieldCtl = await Dom.waitFor(() => Dom.findByText(T.fieldDefault), `dropdown trường lọc đang hiện "${T.fieldDefault}"`);
+        await Dom.choose(fieldCtl, T.fieldProductType, 'trường lọc');
+        await Dom.waitFor(() => Dom.findByText(T.fieldProductType) && !Dom.findByText(T.fieldDefault), `trường lọc đã đổi sang "${T.fieldProductType}"`, 8000);
+      }
+      if (!Dom.findByText(T.opEqual)) {
+        const opCtl = Dom.findByText('is ', { exact: false, selector: 'span, div' });
+        if (!opCtl) throw new StepError(`Không thấy dropdown điều kiện "${T.opEqual}"`);
+        await Dom.choose(opCtl, T.opEqual, 'điều kiện');
+      }
+      Log.debug(`Filter: đã chọn "${T.fieldProductType}" + "${T.opEqual}"`);
+    },
+
     /** Bước 3: đọc tag thật mà ShopBase vừa sinh, rồi mở Bulk Update. */
     async readTag(job) {
       if (!Nav.onEdit()) {
@@ -733,50 +762,71 @@
       }
 
       // --- Filter ---
-      const filter = await Dom.waitFor(() => Dom.sectionOf(T.filterSection), `khung "${T.filterSection}"`, CONFIG.timeout.pageLoad);
+      // v0.1.2: không tìm theo tiêu đề "Filter products" nữa (tiêu đề có kèm icon/tooltip nên chữ không khớp).
+      // Neo vào chính các ô trong dòng điều kiện: ô "Value" và dropdown đang hiện "Product tag".
+      await Dom.waitFor(() => Dom.findInput(SB.placeholder.filterValue), 'ô "Value" trong Filter products', CONFIG.timeout.pageLoad);
       await Dom.waitSettled();
-      const selects = Array.from(filter.querySelectorAll('select')).filter(Dom.isVisible);
-      if (selects.length >= 2) {
-        await Dom.choose(selects[0], T.fieldProductType, 'trường lọc');
-        await Dom.choose(selects[1], T.opEqual, 'điều kiện');
-      } else {
-        const fieldCtl = Dom.findByText(T.fieldDefault, { root: filter }) || Dom.findByText(T.fieldProductType, { root: filter });
-        if (!fieldCtl) throw new StepError(`Không thấy dropdown trường lọc (đang hiện "${T.fieldDefault}")`);
-        if (!Core.textMatches(fieldCtl.textContent, T.fieldProductType)) await Dom.choose(fieldCtl, T.fieldProductType, 'trường lọc');
-        const opCtl = Dom.findByText(T.opEqual, { root: filter });
-        if (!opCtl) throw new StepError(`Không thấy điều kiện "${T.opEqual}"`);
-      }
-      const valueInput = await Dom.waitFor(() => Dom.findInput(SB.placeholder.filterValue, filter), 'ô Value của filter');
+      await Steps.setFilterField();
+      const valueInput = await Dom.waitFor(() => Dom.findInput(SB.placeholder.filterValue), 'ô "Value" của filter');
       Dom.setValue(valueInput, job.style);
+      await Dom.waitFor(() => valueInput.value === job.style, `ô Value nhận giá trị "${job.style}"`, 5000);
       Log.info(`Filter: Product type is equal to "${job.style}"`);
 
       // --- Action: Add tags ---
       const addAction = await Dom.waitFor(() => Dom.findButton(T.addActionButton), `nút "${T.addActionButton}"`);
       Dom.click(addAction);
-      const modal = await Dom.waitFor(() => {
-        const title = Dom.findByText(T.addActionModalTitle, { selector: 'h1, h2, h3, h4, p, span, div' });
-        return title ? title.closest('[role="dialog"], .s-modal, .modal, .s-modal-wrapper') || document : null;
-      }, 'popup Add action');
-      let actionSearch = Dom.findInput(SB.placeholder.actionSearch, modal);
-      if (!actionSearch) {
-        const selectAction = Dom.findByText('Select an action', { root: modal, exact: false });
-        if (selectAction) Dom.click(selectAction);
-        actionSearch = await Dom.waitFor(() => Dom.findInput(SB.placeholder.actionSearch), 'ô Search action');
-      }
+      Log.debug('đã bấm Add action');
+      const selectAction = await Dom.waitFor(() => Dom.findByText(T.selectAction, { exact: false, selector: 'div, span, p, button, input' }), `dropdown "${T.selectAction}" trong popup Add action`);
+      Dom.click(selectAction);
+      const actionSearch = await Dom.waitFor(() => {
+        const a = document.activeElement;
+        if (a && a.tagName === 'INPUT' && a !== valueInput && Dom.isVisible(a)) return a;
+        return Dom.findInput(SB.placeholder.actionSearch) || Dom.findInput('search');
+      }, 'ô tìm kiếm action');
       Dom.setValue(actionSearch, 'tag');
-      const addTagsOpt = await Dom.waitFor(() => Dom.findByText(T.actionAddTags, { selector: 'li, [role="option"], span, div, p, a' }), `lựa chọn "${T.actionAddTags}"`);
+      const addTagsOpt = await Dom.waitFor(
+        () => Dom.findByText(T.actionAddTags, { selector: 'li, [role="option"], span, div, p, a' }),
+        `lựa chọn "${T.actionAddTags}" (nhóm PRODUCT TAG)`
+      );
       Dom.click(addTagsOpt);
+      Log.debug(`đã chọn "${T.actionAddTags}"`);
 
-      const tagInput = await Dom.waitFor(() => Dom.findInput(SB.placeholder.tagInput), 'ô nhập tag của Add tags');
+      const tagInput = await Dom.waitFor(() => Dom.findInput(SB.placeholder.tagInput), 'ô nhập tag (placeholder "track-id-xxx") của ADD TAGS');
+      Dom.click(tagInput);
       Dom.setValue(tagInput, job.tag);
-      const addOpt = await Dom.waitFor(
-        () => Dom.findByText(`Add "${job.tag}"`, { exact: false, selector: 'li, [role="option"], span, div, p, a, button' }),
-        `lựa chọn Add "${job.tag}"`,
-        8000
-      ).catch(() => null);
-      if (addOpt) Dom.click(addOpt);
-      else Dom.pressEnter(tagInput);
-      await Dom.waitFor(() => Dom.findByText(job.tag, { exact: true, selector: 'span, div, li, p' }), `tag "${job.tag}" đã được thêm vào Action`, 8000);
+      const want = Core.normalize(job.tag);
+      // Tag mới: ShopBase hiện dòng  Add "<tag>"  để tạo. Tag đã có: hiện đúng tag đó kèm checkbox.
+      const addOpt = await Dom.waitFor(() => {
+        const cands = Array.from(document.querySelectorAll('li, [role="option"], label, span, div, p, a, button')).filter((el) => {
+          if (!Dom.isVisible(el) || el.contains(tagInput)) return false;
+          const t = Core.normalize(el.textContent).replace(/[“”]/g, '"');
+          return t === `add "${want}"` || t === want;
+        });
+        return cands.find((el) => !cands.some((o) => o !== el && el.contains(o))) || null;
+      }, `dòng Add "${job.tag}" (hoặc tag có sẵn) trong danh sách tag`, 10000).catch(() => null);
+      if (addOpt) {
+        const cb = addOpt.querySelector('input[type="checkbox"]') || (addOpt.closest('label, li, [role="option"]') || addOpt).querySelector('input[type="checkbox"]');
+        Dom.click(cb || addOpt);
+        Log.debug(`đã bấm vào lựa chọn tag: "${addOpt.textContent.trim().slice(0, 80)}"`);
+      } else {
+        Log.warn('Không thấy dòng Add "<tag>", thử bấm Enter');
+        Dom.pressEnter(tagInput);
+      }
+      // Xác nhận: tag đã thành "chip" (có thể kèm dấu ×) hoặc checkbox của nó đã được tick.
+      await Dom.waitFor(() => {
+        const chip = Array.from(document.querySelectorAll('span, div, li, p')).find((el) => {
+          if (!Dom.isVisible(el) || el.contains(tagInput) || el.children.length > 3) return false;
+          const t = Core.normalize(el.textContent).replace(/[×✕x]\s*$/i, '').trim();
+          return t === want;
+        });
+        const checked = Array.from(document.querySelectorAll('input[type="checkbox"]:checked')).some((cb) => {
+          const box = cb.closest('label, li, [role="option"], div');
+          return box && Core.normalize(box.textContent) === want;
+        });
+        return chip || checked;
+      }, `tag "${job.tag}" đã được thêm vào Action`, 10000);
+      Dom.pressEnter(tagInput); // đóng danh sách gợi ý nếu còn mở
+      document.body.click();
       Log.info(`Action: Add tags "${job.tag}"`);
 
       // --- Apply + Preview ---

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2 (2026-12-03)
+- Sửa bước Bulk Update kẹt ở "chờ khung Filter products": không tìm theo tiêu đề nữa, mà neo vào ô "Value"
+  và dropdown đang hiện "Product tag" của dòng điều kiện.
+- Filter: đổi "Product tag" → "Product type", giữ "is equal to", điền Product Type của dòng Sheet.
+- Action: Add action → mở "Select an action" → gõ "tag" → chọn "Add tags" → gõ tag vừa tạo
+  → bấm dòng `Add "<tag>"` (hoặc tick tag nếu đã có) → xác nhận tag đã được thêm.
+- Log chi tiết hơn ở từng thao tác trong Bulk Update.
+
 ## 0.1.1 (2026-12-03)
 - Sửa lỗi tool đứng im ở bước "find" ngay sau khi bấm Chạy. Nguyên nhân: ShopBase chặn Web Worker
   mà không báo lỗi, nên bộ đếm giờ chờ mãi. Giờ bộ đếm giờ luôn có setTimeout thường chạy song song.
