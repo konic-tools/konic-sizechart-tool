@@ -105,3 +105,21 @@ test('summarize', () => {
   const c = Core.summarize([{ status: 'done' }, { status: 'skipped' }, { status: 'error' }, { status: 'pending' }, { status: 'done' }]);
   assert.deepEqual(c, { done: 2, skipped: 1, error: 1, pending: 1 });
 });
+
+test('cleanHtml: bỏ ngoặc kép bọc ngoài và đổi "" thành " (lỗi khi copy ô Google Sheet)', () => {
+  const raw = '"<h3 style=""text-align:center"">Hi</h3>\n<table border=""1""></table>"';
+  assert.equal(Core.cleanHtml(raw), '<h3 style="text-align:center">Hi</h3>\n<table border="1"></table>');
+});
+
+test('cleanHtml: HTML sạch thì giữ nguyên', () => {
+  const ok = '<h3 style="text-align:center">Hi</h3><table border="1"></table>';
+  assert.equal(Core.cleanHtml('  ' + ok + '\n'), ok);
+});
+
+test('cleanHtml: HTML thật từ CSV của Sheet mẫu không còn "" sau khi đọc', () => {
+  const { items } = Core.mapSheet(Core.parseCSV(fixture));
+  for (const it of items.filter((i) => i.valid)) {
+    assert.ok(!Core.cleanHtml(it.html).includes('""'));
+    assert.ok(!Core.cleanHtml(it.html).startsWith('"'));
+  }
+});

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Konic Size Chart Tool
 // @namespace    https://github.com/phatnguyen3394/konic-sizechart-tool
-// @version      0.1.4
+// @version      0.1.5
 // @description  1-click: tạo/cập nhật size chart ShopBase từ Google Sheet, rồi gắn tag size chart cho sản phẩm bằng Bulk Update.
 // @author       Konic
 // @match        https://*.onshopbase.com/admin/*
@@ -43,7 +43,7 @@
   // 1. CONFIG
   // ===========================================================================
   const CONFIG = {
-    version: '0.1.4',
+    version: '0.1.5',
     sheet: {
       // Tên cột trong Sheet (so sánh không phân biệt hoa thường, bỏ khoảng trắng 2 đầu).
       styleHeaders: ['product type', 'style'],
@@ -225,6 +225,22 @@
         items.push(item);
       }
       return { items, header };
+    },
+
+    /**
+     * Làm sạch HTML trước khi dán:
+     * - Copy ô Google Sheet có xuống dòng thì Sheets bọc cả ô trong "..." và nhân đôi mọi dấu " thành "".
+     *   Nếu HTML có dạng đó: bỏ ngoặc kép ở đầu/cuối và đổi "" về ".
+     * - Bỏ khoảng trắng thừa ở 2 đầu.
+     */
+    cleanHtml(s) {
+      let h = String(s == null ? '' : s).trim();
+      const wrapped = h.length >= 2 && h.startsWith('"') && h.endsWith('"');
+      if (wrapped || /=""[^"]/.test(h)) {
+        if (wrapped) h = h.slice(1, -1);
+        h = h.replace(/""/g, '"').trim();
+      }
+      return h;
     },
 
     looksLikeHtml(s) {
@@ -662,34 +678,63 @@
      * Cách 1 (chắc nhất): dùng chính trình soạn thảo TinyMCE của trang (editor.setContent).
      * Cách 2 (dự phòng): mở nút Source code, dán vào textarea, bấm Save trong popup (giống thao tác tay).
      */
-    async setDescriptionHtml(html) {
-      await Dom.waitFor(() => W.tinymce && W.tinymce.activeEditor || document.querySelector('.tox-tinymce, iframe'), 'trình soạn thảo Description', CONFIG.timeout.pageLoad);
-      const tm = W.tinymce;
-      const editor = tm && (tm.activeEditor || (tm.editors && tm.editors[0]) || (tm.get && tm.get()[0]));
-      if (editor && editor.setContent) {
-        editor.setContent(html);
-        editor.fire && editor.fire('change');
-        editor.fire && editor.fire('input');
-        editor.fire && editor.fire('ExecCommand', { command: 'mceInsertContent' });
-        editor.save && editor.save();
-        const got = editor.getContent ? editor.getContent() : '';
-        if (got && got.length > 0) {
-          Log.info(`Đã dán HTML bằng trình soạn thảo (${got.length} ký tự)`);
-          return;
+    async setDescriptionHtml(rawHtml) {
+      const html = Core.cleanHtml(rawHtml);
+      if (html !== rawHtml) Log.info('Đã làm sạch HTML (bỏ ngoặc kép thừa ở đầu/cuối, đổi "" thành ")');
+
+      // v0.1.5: làm ĐÚNG thao tác tay: bấm nút </> Source code → dán HTML → Save trong popup.
+      // (ShopBase không để lộ đối tượng TinyMCE ra ngoài, nên cách gọi editor.setContent không dùng được.)
+      const srcBtn = await Dom.waitFor(() => Steps.findSourceCodeButton(), 'nút Source code </> trên thanh công cụ', CONFIG.timeout.pageLoad);
+      Log.debug(`nút Source code: <${srcBtn.tagName.toLowerCase()} ${srcBtn.getAttribute('aria-label') || srcBtn.getAttribute('title') || ''}>`);
+      Dom.click(srcBtn);
+
+      // Popup "Source Code": tìm ô textarea đang hiện, rồi khung popup chứa nó.
+      const ta = await Dom.waitFor(
+        () => Array.from(document.querySelectorAll('textarea')).find((t) => Dom.isVisible(t) && !t.closest('#konic-sizechart-host')),
+        'ô nhập trong popup Source Code'
+      );
+      let dialog = ta.closest('.tox-dialog, [role="dialog"]');
+      if (!dialog) {
+        dialog = ta.parentElement;
+        for (let i = 0; i < 8 && dialog && !Dom.findButton(T.saveButton, dialog); i++) dialog = dialog.parentElement;
+      }
+      if (!dialog) throw new StepError('Không xác định được popup Source Code');
+
+      Dom.setValue(ta, html);
+      if (ta.value !== html) throw new StepError('Dán HTML vào popup Source Code không thành công');
+      Log.debug(`đã dán ${html.length} ký tự vào popup`);
+      const ok = await Dom.waitFor(() => Dom.findButton(T.saveButton, dialog), 'nút Save trong popup Source Code');
+      Dom.click(ok);
+      await Dom.waitFor(() => !ta.isConnected || !Dom.isVisible(ta), 'popup Source Code đóng lại');
+
+      // Kiểm tra trình soạn thảo đã có nội dung. Rỗng thì báo lỗi to, KHÔNG bấm Save trang.
+      const body = await Dom.waitFor(() => {
+        const b = Steps.editorBody();
+        return b && b.innerHTML.replace(/<br[^>]*>|&nbsp;|\s/g, '').length > 20 ? b : null;
+      }, 'nội dung HTML hiện trong ô Description', 8000).catch(() => null);
+      if (!body) throw new StepError('Ô Description vẫn trống sau khi dán Source Code. Không bấm Save để tránh tạo size chart rỗng.');
+      // Báo cho trang biết nội dung đã đổi (để ShopBase lưu đúng nội dung mới).
+      for (const type of ['input', 'keyup', 'change', 'blur']) body.dispatchEvent(new Event(type, { bubbles: true }));
+      Log.info(`Đã dán HTML vào Description (${body.innerHTML.length} ký tự trong trình soạn thảo)`);
+    },
+
+    /** Nút </> trên thanh công cụ trình soạn thảo. */
+    findSourceCodeButton() {
+      const sel = '[aria-label*="ource code" i], [title*="ource code" i], [data-mce-name="code"], [aria-label*="source" i], [title*="source" i], [data-cmd="html"]';
+      return Array.from(document.querySelectorAll(sel)).find((el) => Dom.isVisible(el) && !el.closest('#konic-sizechart-host')) || null;
+    },
+
+    /** Phần thân có thể soạn của trình soạn thảo (TinyMCE dùng iframe). */
+    editorBody() {
+      for (const f of document.querySelectorAll('iframe')) {
+        try {
+          const b = f.contentDocument && f.contentDocument.body;
+          if (b && (b.isContentEditable || b.getAttribute('contenteditable') === 'true' || b.id === 'tinymce')) return b;
+        } catch (e) {
+          /* iframe khác domain: bỏ qua */
         }
       }
-      Log.warn('Không dùng được trình soạn thảo trực tiếp, chuyển sang cách mở Source code');
-      const srcBtn = await Dom.waitFor(
-        () => document.querySelector('button[aria-label="Source code"], button[title="Source code"], [aria-label="Source code"]'),
-        'nút Source code </>'
-      );
-      Dom.click(srcBtn);
-      const dialog = await Dom.waitFor(() => document.querySelector('.tox-dialog, [role="dialog"]'), 'popup Source code');
-      const ta = await Dom.waitFor(() => dialog.querySelector('textarea'), 'ô nhập trong popup Source code');
-      Dom.setValue(ta, html);
-      const ok = await Dom.waitFor(() => Dom.findButton(T.saveButton, dialog), 'nút Save trong popup Source code');
-      Dom.click(ok);
-      await Dom.waitFor(() => !dialog.isConnected || !Dom.isVisible(dialog), 'đóng popup Source code');
+      return Array.from(document.querySelectorAll('[contenteditable="true"]')).find(Dom.isVisible) || null;
     },
 
     /**

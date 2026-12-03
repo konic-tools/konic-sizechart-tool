@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5 (2026-12-03)
+- Sửa: Description bị trống (#133732). Giờ tool làm đúng thao tác tay: bấm nút `</>` Source code,
+  dán HTML vào popup, bấm Save trong popup.
+- Trước khi bấm Save trang, tool kiểm tra ô Description đã có nội dung; trống thì báo lỗi và không Save.
+- Làm sạch HTML: bỏ dấu " thừa ở đầu/cuối và đổi "" thành " (lỗi khi copy ô Google Sheet có xuống dòng).
+
 ## 0.1.4 (2026-12-03)
 - Đổi phạm vi: **chỉ tạo mới**, bỏ hẳn nhánh cập nhật và bỏ bước tìm trong danh sách (chậm).
 - Sau khi Save: nếu ShopBase báo lỗi (ví dụ trùng tên) hoặc không chuyển sang trang sửa,
