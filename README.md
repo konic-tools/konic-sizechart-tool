@@ -49,7 +49,7 @@ Làm trên **Google Chrome** (Edge, Brave cũng được).
    - Bấm **Details** ở Tampermonkey, bật **Allow User Scripts**.
    - Nếu không thấy nút đó (Chrome bản cũ): bật **Developer mode** ở góc trên bên phải trang `chrome://extensions`.
 3. **Cài script**: mở link sau, Tampermonkey sẽ hiện trang cài đặt, bấm **Install**:
-   https://raw.githubusercontent.com/phatnguyen3394/konic-sizechart-tool/main/konic-sizechart.user.js
+   https://raw.githubusercontent.com/konic-tools/konic-sizechart-tool/main/konic-sizechart.user.js
 4. Đăng nhập admin ShopBase như bình thường.
 
 > Link ở bước 3 chỉ mở được khi repo để **public**.
@@ -110,6 +110,9 @@ Trong file script, các phần được sắp theo thứ tự: `CONFIG` → `Cor
 - `listPath`, `addPath`, `editPathRe`, `bulkPathRe`: đường dẫn trang.
 
 Chỉ khi cách trang hoạt động thay đổi hẳn (ví dụ đổi trình soạn thảo) mới cần sửa `Steps`.
+
+### Về @namespace
+`@namespace` vẫn giữ giá trị cũ (tên tài khoản cũ) **có chủ ý**: Tampermonkey nhận diện script theo `@name` + `@namespace`. Đổi giá trị này thì máy khách sẽ coi là script mới và cài thành 2 bản song song.
 
 ### Phát hành bản mới
 1. Sửa code, chạy `npm test`.

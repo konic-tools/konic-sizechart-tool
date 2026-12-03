@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         Konic Size Chart Tool
 // @namespace    https://github.com/phatnguyen3394/konic-sizechart-tool
-// @version      0.1.7
+// @homepageURL  https://github.com/konic-tools/konic-sizechart-tool
+// @version      0.1.8
 // @description  1-click: tạo/cập nhật size chart ShopBase từ Google Sheet, rồi gắn tag size chart cho sản phẩm bằng Bulk Update.
 // @author       Konic
 // @match        https://*.onshopbase.com/admin/*
@@ -14,8 +15,8 @@
 // @grant        unsafeWindow
 // @connect      docs.google.com
 // @connect      googleusercontent.com
-// @updateURL    https://raw.githubusercontent.com/phatnguyen3394/konic-sizechart-tool/main/konic-sizechart.user.js
-// @downloadURL  https://raw.githubusercontent.com/phatnguyen3394/konic-sizechart-tool/main/konic-sizechart.user.js
+// @updateURL    https://raw.githubusercontent.com/konic-tools/konic-sizechart-tool/main/konic-sizechart.user.js
+// @downloadURL  https://raw.githubusercontent.com/konic-tools/konic-sizechart-tool/main/konic-sizechart.user.js
 // ==/UserScript==
 
 /*
@@ -43,7 +44,7 @@
   // 1. CONFIG
   // ===========================================================================
   const CONFIG = {
-    version: '0.1.7',
+    version: '0.1.8',
     sheet: {
       // Tên cột trong Sheet (so sánh không phân biệt hoa thường, bỏ khoảng trắng 2 đầu).
       styleHeaders: ['product type', 'style'],

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8 (2026-12-03)
+- Repo chuyển sang tổ chức `konic-tools`. `@updateURL`/`@downloadURL` trỏ về địa chỉ mới, thêm `@homepageURL`.
+  Máy đã cài bản cũ sẽ nhận bản này qua địa chỉ cũ (GitHub tự chuyển hướng), từ đó về sau cập nhật từ địa chỉ mới.
+
 ## 0.1.7 (2026-12-03)
 - Sửa: báo nhầm "Dán HTML vào popup Source Code không thành công" với HTML có xuống dòng kiểu Windows (\r\n).
   Ô textarea tự đổi \r\n thành \n nên so sánh chính xác từng ký tự luôn sai. Giờ HTML được chuẩn hóa \n
