@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Konic Size Chart Tool
 // @namespace    https://github.com/phatnguyen3394/konic-sizechart-tool
-// @version      0.1.2
+// @version      0.1.3
 // @description  1-click: tạo/cập nhật size chart ShopBase từ Google Sheet, rồi gắn tag size chart cho sản phẩm bằng Bulk Update.
 // @author       Konic
 // @match        https://*.onshopbase.com/admin/*
@@ -43,7 +43,7 @@
   // 1. CONFIG
   // ===========================================================================
   const CONFIG = {
-    version: '0.1.2',
+    version: '0.1.3',
     sheet: {
       // Tên cột trong Sheet (so sánh không phân biệt hoa thường, bỏ khoảng trắng 2 đầu).
       styleHeaders: ['product type', 'style'],
@@ -69,6 +69,7 @@
         opEqual: 'is equal to',
         addActionButton: 'Add action',
         selectAction: 'Select an action',
+        modalAddButton: 'Add',
         actionAddTags: 'Add tags',
         applyBulkButton: 'Apply bulk update',
         previewTitle: 'Preview Bulk Update',
@@ -595,28 +596,41 @@
       await Dom.waitSettled();
 
       const search = Dom.findInput(SB.placeholder.listSearch);
-      const listEmpty = !!Dom.findByText(T.emptyList, { exact: false });
-      let existing = null;
-      if (listEmpty) {
-        Log.info('Danh sách size chart đang trống, không cần tìm');
-      } else if (search) {
+      // v0.1.3: KHÔNG tin chữ "You have no size chart yet" nữa. ShopBase hiện chữ này cả lúc danh sách
+      // chưa tải xong, nên v0.1.2 tưởng danh sách trống và tạo trùng size chart. Giờ luôn tìm bằng ô search,
+      // đợi kết quả ổn định, rồi mới kết luận.
+      const findMatches = () =>
+        Array.from(document.querySelectorAll('td, [role="cell"], a, span, div, p')).filter(
+          (el) => Dom.isVisible(el) && el.children.length === 0 && Core.textMatches(el.textContent, job.style)
+        );
+      let matches = [];
+      if (search) {
+        // Chờ danh sách tải xong: có ít nhất 1 dòng, hoặc đã đứng yên đủ lâu.
+        await Timer.sleep(1500);
+        await Dom.waitSettled(1500);
         Log.debug(`tìm "${job.style}" trong danh sách`);
         Dom.setValue(search, job.style);
         Dom.pressEnter(search);
-        await Timer.sleep(600);
-        await Dom.waitSettled();
-        existing = Array.from(document.querySelectorAll('td, [role="cell"], a, span, div')).find(
-          (el) => Dom.isVisible(el) && el.children.length === 0 && Core.textMatches(el.textContent, job.style)
-        );
+        await Timer.sleep(1500);
+        await Dom.waitSettled(1500);
+        matches = await Dom.waitFor(() => {
+          const m = findMatches();
+          return m.length ? m : null;
+        }, `size chart "${job.style}" trong kết quả tìm kiếm`, 5000).catch(() => []);
       } else {
-        Log.warn('Không thấy ô tìm kiếm size chart, coi như chưa có size chart này');
+        Log.warn('Không thấy ô tìm kiếm size chart, chỉ xem trang hiện tại');
+        await Dom.waitSettled(2000);
+        matches = findMatches();
       }
+      const existing = matches[0] || null;
+      if (matches.length > 1) Log.warn(`Có ${matches.length} size chart cùng Style "${job.style}". Tool sửa cái đầu tiên; nên xóa bớt bản trùng.`);
+      if (!existing) Log.info(`Không thấy size chart "${job.style}" trong danh sách`);
 
       if (existing) {
         job.mode = 'update';
         Log.info(`"${job.style}": đã có size chart, sẽ CẬP NHẬT HTML`);
-        const row = existing.closest('tr, a, [role="row"]') || existing;
-        Dom.click(row);
+        const target = existing.closest('a') || existing.closest('tr, [role="row"]') || existing;
+        Dom.click(target);
         await Dom.waitFor(() => Nav.onEdit(), 'trang sửa size chart', CONFIG.timeout.pageLoad);
       } else {
         job.mode = 'create';
@@ -790,6 +804,13 @@
       );
       Dom.click(addTagsOpt);
       Log.debug(`đã chọn "${T.actionAddTags}"`);
+      // Popup Add action còn mở, phải bấm nút "Add" của popup thì khung ADD TAGS mới hiện.
+      const modalAdd = await Dom.waitFor(() => {
+        const b = Dom.findButton(T.modalAddButton);
+        return b && !Dom.isDisabled(b) ? b : null;
+      }, `nút "${T.modalAddButton}" trong popup Add action`);
+      Dom.click(modalAdd);
+      Log.debug(`đã bấm "${T.modalAddButton}" trong popup`);
 
       const tagInput = await Dom.waitFor(() => Dom.findInput(SB.placeholder.tagInput), 'ô nhập tag (placeholder "track-id-xxx") của ADD TAGS');
       Dom.click(tagInput);

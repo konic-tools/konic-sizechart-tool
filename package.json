@@ -1,6 +1,6 @@
 {
   "name": "konic-sizechart-tool",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "Userscript Tampermonkey: 1-click tạo size chart ShopBase từ Google Sheet",
   "scripts": {

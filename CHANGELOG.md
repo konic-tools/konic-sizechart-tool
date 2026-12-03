@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 (2026-12-03)
+- Sửa: sau khi chọn "Add tags", bấm nút **Add** trong popup Add action thì khung ADD TAGS mới hiện (v0.1.2 kẹt ở đây).
+- Sửa: tạo trùng size chart. Chữ "You have no size chart yet" hiện cả lúc danh sách đang tải, nên không dựa vào nó nữa.
+  Giờ luôn đợi danh sách tải xong, tìm bằng ô search, rồi mới quyết định tạo mới hay cập nhật.
+- Cảnh báo khi có nhiều size chart cùng Style.
+
 ## 0.1.2 (2026-12-03)
 - Sửa bước Bulk Update kẹt ở "chờ khung Filter products": không tìm theo tiêu đề nữa, mà neo vào ô "Value"
   và dropdown đang hiện "Product tag" của dòng điều kiện.
