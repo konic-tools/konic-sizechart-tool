@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Konic Size Chart Tool
 // @namespace    https://github.com/phatnguyen3394/konic-sizechart-tool
-// @version      0.1.0
+// @version      0.1.1
 // @description  1-click: tạo/cập nhật size chart ShopBase từ Google Sheet, rồi gắn tag size chart cho sản phẩm bằng Bulk Update.
 // @author       Konic
 // @match        https://*.onshopbase.com/admin/*
@@ -43,7 +43,7 @@
   // 1. CONFIG
   // ===========================================================================
   const CONFIG = {
-    version: '0.1.0',
+    version: '0.1.1',
     sheet: {
       // Tên cột trong Sheet (so sánh không phân biệt hoa thường, bỏ khoảng trắng 2 đầu).
       styleHeaders: ['product type', 'style'],
@@ -90,6 +90,7 @@
       settle: 1200, // trang "đứng yên" bao lâu thì coi như tải xong kết quả tìm kiếm
       applyDone: 90000, // chờ Bulk update nhận lệnh
       userApply: 10 * 60000, // chế độ "tôi tự bấm Apply": chờ tối đa 10 phút
+      stepMax: 4 * 60000, // 1 bước chạy quá lâu thì báo lỗi, không đứng im
       heartbeat: 15000, // tab khác im lặng quá lâu thì coi như đã chết
     },
     storageKeys: {
@@ -310,6 +311,7 @@
     info: (m) => Log.add('info', m),
     warn: (m) => Log.add('warn', m),
     error: (m) => Log.add('error', m),
+    debug: (m) => Log.add('debug', m),
     all: () => Store.get(CONFIG.storageKeys.logs, []),
     clear: () => Store.set(CONFIG.storageKeys.logs, []),
     download() {
@@ -337,19 +339,27 @@
    * Bộ đếm giờ chạy trong Web Worker.
    * VÌ SAO: khi tab bị ẩn, Chrome kéo setTimeout của trang lên >= 1 giây, sau 5 phút có thể 1 phút.
    * Worker ít bị làm chậm hơn, nên tool vẫn chạy khi khách chuyển sang tab khác.
-   * Nếu trang chặn Worker (CSP), tự lùi về setTimeout thường.
+   *
+   * LỖI v0.1.0 (đã sửa): trang ShopBase chặn Worker (CSP) mà KHÔNG báo lỗi ngay, nên sleep() chờ
+   * một tin nhắn không bao giờ tới và tool đứng im. Từ v0.1.1, sleep() luôn chạy song song
+   * setTimeout thường; cái nào xong trước thì dùng cái đó. Worker hỏng cũng không thể làm treo tool.
    */
   const Timer = (() => {
     let worker = null;
+    let workerAlive = false; // chỉ true khi worker đã trả lời thật
     let seq = 0;
     const pending = new Map();
     try {
       const src = 'onmessage=function(e){setTimeout(function(){postMessage(e.data.id)},e.data.ms)}';
       worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
       worker.onmessage = (e) => {
+        workerAlive = true;
         const fn = pending.get(e.data);
         pending.delete(e.data);
         if (fn) fn();
+      };
+      worker.onerror = () => {
+        worker = null;
       };
     } catch (e) {
       worker = null;
@@ -357,13 +367,26 @@
     return {
       sleep(ms) {
         return new Promise((resolve) => {
-          if (!worker) return setTimeout(resolve, ms);
-          const id = ++seq;
-          pending.set(id, resolve);
-          worker.postMessage({ id, ms });
+          let done = false;
+          const finish = () => {
+            if (!done) {
+              done = true;
+              resolve();
+            }
+          };
+          setTimeout(finish, ms); // luôn có đường lui
+          if (worker) {
+            const id = ++seq;
+            pending.set(id, finish);
+            try {
+              worker.postMessage({ id, ms });
+            } catch (e) {
+              pending.delete(id);
+            }
+          }
         });
       },
-      usingWorker: () => !!worker,
+      status: () => (workerAlive ? 'worker' : worker ? 'chưa xác nhận worker' : 'setTimeout thường'),
     };
   })();
 
@@ -470,16 +493,23 @@
         const obs = new MutationObserver(check);
         obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
         const started = Date.now();
+        const timeoutError = () => new StepError(`Hết ${Math.round(timeout / 1000)} giây mà không thấy: ${label}`);
+        // Hẹn giờ hết hạn độc lập: dù vòng kiểm tra bên dưới có kẹt, waitFor vẫn luôn kết thúc.
+        setTimeout(() => finish(timeoutError()), timeout + 2000);
+        Log.debug(`chờ: ${label} (tối đa ${Math.round(timeout / 1000)}s)`);
         (async () => {
           while (!done) {
             check();
             if (Date.now() - started > timeout) {
-              finish(new StepError(`Hết ${Math.round(timeout / 1000)} giây mà không thấy: ${label}`));
+              finish(timeoutError());
               return;
             }
             await Timer.sleep(400);
           }
         })();
+      }).then((v) => {
+        Log.debug(`thấy: ${label}`);
+        return v;
       });
     },
 
@@ -487,13 +517,20 @@
     waitSettled(quietMs = CONFIG.timeout.settle, max = 10000) {
       return new Promise((resolve) => {
         let last = Date.now();
+        let done = false;
         const started = Date.now();
         const obs = new MutationObserver(() => (last = Date.now()));
         obs.observe(document.body, { childList: true, subtree: true, characterData: true });
-        (async () => {
-          while (Date.now() - last < quietMs && Date.now() - started < max) await Timer.sleep(200);
+        const finish = () => {
+          if (done) return;
+          done = true;
           obs.disconnect();
           resolve();
+        };
+        setTimeout(finish, max + 1000); // không bao giờ chờ quá max
+        (async () => {
+          while (!done && Date.now() - last < quietMs && Date.now() - started < max) await Timer.sleep(200);
+          finish();
         })();
       });
     },
@@ -554,11 +591,16 @@
         await Nav.go(SB.listPath);
       }
       const createBtn = await Dom.waitFor(() => Dom.findButton(T.createButton), `nút "${T.createButton}"`, CONFIG.timeout.pageLoad);
+      Log.debug('chờ danh sách size chart tải xong');
       await Dom.waitSettled();
 
       const search = Dom.findInput(SB.placeholder.listSearch);
+      const listEmpty = !!Dom.findByText(T.emptyList, { exact: false });
       let existing = null;
-      if (search && !Dom.findByText(T.emptyList, { exact: false })) {
+      if (listEmpty) {
+        Log.info('Danh sách size chart đang trống, không cần tìm');
+      } else if (search) {
+        Log.debug(`tìm "${job.style}" trong danh sách`);
         Dom.setValue(search, job.style);
         Dom.pressEnter(search);
         await Timer.sleep(600);
@@ -566,7 +608,7 @@
         existing = Array.from(document.querySelectorAll('td, [role="cell"], a, span, div')).find(
           (el) => Dom.isVisible(el) && el.children.length === 0 && Core.textMatches(el.textContent, job.style)
         );
-      } else if (!search) {
+      } else {
         Log.warn('Không thấy ô tìm kiếm size chart, coi như chưa có size chart này');
       }
 
@@ -578,7 +620,7 @@
         await Dom.waitFor(() => Nav.onEdit(), 'trang sửa size chart', CONFIG.timeout.pageLoad);
       } else {
         job.mode = 'create';
-        Log.info(`"${job.style}": chưa có, sẽ TẠO MỚI`);
+        Log.info(`"${job.style}": chưa có, sẽ TẠO MỚI. Bấm "${T.createButton}"`);
         Dom.click(createBtn);
         await Dom.waitFor(() => Nav.onAdd(), 'trang tạo size chart', CONFIG.timeout.pageLoad);
       }
@@ -594,6 +636,7 @@
       if (job.mode === 'create') {
         const styleInput = await Dom.waitFor(() => Dom.findInput(SB.placeholder.style), 'ô Style', CONFIG.timeout.pageLoad);
         Dom.setValue(styleInput, job.style);
+        Log.info(`Điền Style = "${job.style}"`);
       }
 
       await Steps.setDescriptionHtml(job.html);
@@ -816,7 +859,7 @@
         jobs: items.map((it) => ({ row: it.row, style: it.style, html: it.html, status: 'pending', step: 'find', mode: null, chartId: null, tag: null, matched: null, message: '' })),
       };
       Store.setState(state);
-      Log.info(`=== Bắt đầu: ${state.jobs.length} size chart (v${CONFIG.version}) ===`);
+      Log.info(`=== Bắt đầu: ${state.jobs.length} size chart (v${CONFIG.version}, bộ đếm giờ: ${Timer.status()}) ===`);
       Runner.resume();
     },
 
@@ -886,7 +929,16 @@
 
           let next;
           try {
-            next = await Steps[job.step](job, state.options || {});
+            Log.info(`Bước "${job.step}" bắt đầu (trang ${location.pathname})`);
+            const limit = CONFIG.timeout.stepMax + (state.options && state.options.confirmApply ? CONFIG.timeout.userApply : 0);
+            let watchdog;
+            next = await Promise.race([
+              Steps[job.step](job, state.options || {}),
+              new Promise((_, rej) => {
+                watchdog = setTimeout(() => rej(new StepError(`Bước "${job.step}" chạy quá ${Math.round(limit / 60000)} phút`)), limit);
+              }),
+            ]).finally(() => clearTimeout(watchdog));
+            Log.debug(`bước "${job.step}" xong → ${next}`);
           } catch (e) {
             if (e instanceof StopRequested) break;
             job.status = 'error';
@@ -1055,7 +1107,7 @@
         .err { color: #c5221f; margin: 6px 0; }
         .status { background: #f8f9fa; border-radius: 6px; padding: 8px; margin: 8px 0; }
         .log { background: #202124; color: #e8eaed; font-family: ui-monospace, Menlo, monospace; font-size: 11px; border-radius: 6px; padding: 6px 8px; max-height: 160px; overflow: auto; white-space: pre-wrap; }
-        .log .warn { color: #fdd663; } .log .error { color: #f28b82; }
+        .log .warn { color: #fdd663; } .log .error { color: #f28b82; } .log .debug { color: #9aa0a6; }
         .hint { color: #5f6368; font-size: 12px; }
       `;
 
@@ -1177,7 +1229,6 @@
   // KHỞI ĐỘNG
   // ===========================================================================
   Panel.mount();
-  if (!Timer.usingWorker()) Log.warn('Trình duyệt chặn Worker: tool vẫn chạy nhưng có thể chậm khi tab bị ẩn');
   const st = Store.getState();
   if (st && st.running) {
     Log.info(`Trang tải lại, chạy tiếp dòng ${st.current + 1}/${st.jobs.length}`);
