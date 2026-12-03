@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.9 (2026-12-03)
+- Đổi `@namespace` sang `konic-tools`; repo không còn chỗ nào nhắc tài khoản cũ.
+  Máy đã cài bản ≤ 0.1.8 cần xóa script cũ trong Tampermonkey rồi cài lại từ link mới (nếu không sẽ thành 2 script song song).
+
 ## 0.1.8 (2026-12-03)
 - Repo chuyển sang tổ chức `konic-tools`. `@updateURL`/`@downloadURL` trỏ về địa chỉ mới, thêm `@homepageURL`.
   Máy đã cài bản cũ sẽ nhận bản này qua địa chỉ cũ (GitHub tự chuyển hướng), từ đó về sau cập nhật từ địa chỉ mới.

@@ -112,7 +112,7 @@ Trong file script, các phần được sắp theo thứ tự: `CONFIG` → `Cor
 Chỉ khi cách trang hoạt động thay đổi hẳn (ví dụ đổi trình soạn thảo) mới cần sửa `Steps`.
 
 ### Về @namespace
-`@namespace` vẫn giữ giá trị cũ (tên tài khoản cũ) **có chủ ý**: Tampermonkey nhận diện script theo `@name` + `@namespace`. Đổi giá trị này thì máy khách sẽ coi là script mới và cài thành 2 bản song song.
+Tampermonkey nhận diện script theo `@name` + `@namespace`. Từ v0.1.9, `@namespace` là `https://github.com/konic-tools/konic-sizechart-tool`. **Không đổi giá trị này nữa**: đổi thì máy khách sẽ coi là script mới và cài thành 2 bản song song.
 
 ### Phát hành bản mới
 1. Sửa code, chạy `npm test`.
