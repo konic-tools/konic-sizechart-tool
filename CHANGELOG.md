@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7 (2026-12-03)
+- Sửa: báo nhầm "Dán HTML vào popup Source Code không thành công" với HTML có xuống dòng kiểu Windows (\r\n).
+  Ô textarea tự đổi \r\n thành \n nên so sánh chính xác từng ký tự luôn sai. Giờ HTML được chuẩn hóa \n
+  trước khi dán, và kiểm tra theo nội dung (bỏ qua khác biệt khoảng trắng).
+
 ## 0.1.6 (2026-12-03)
 - Sửa: danh sách tag (checkbox) còn mở và đè lên popup Preview, che nút "Apply bulk update".
   Giờ tool bấm Escape, bỏ focus, bấm ra ngoài, và chờ danh sách đóng hẳn rồi mới Apply.

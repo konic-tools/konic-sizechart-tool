@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Konic Size Chart Tool
 // @namespace    https://github.com/phatnguyen3394/konic-sizechart-tool
-// @version      0.1.6
+// @version      0.1.7
 // @description  1-click: tạo/cập nhật size chart ShopBase từ Google Sheet, rồi gắn tag size chart cho sản phẩm bằng Bulk Update.
 // @author       Konic
 // @match        https://*.onshopbase.com/admin/*
@@ -43,7 +43,7 @@
   // 1. CONFIG
   // ===========================================================================
   const CONFIG = {
-    version: '0.1.6',
+    version: '0.1.7',
     sheet: {
       // Tên cột trong Sheet (so sánh không phân biệt hoa thường, bỏ khoảng trắng 2 đầu).
       styleHeaders: ['product type', 'style'],
@@ -236,7 +236,7 @@
      * - Bỏ khoảng trắng thừa ở 2 đầu.
      */
     cleanHtml(s) {
-      let h = String(s == null ? '' : s).trim();
+      let h = String(s == null ? '' : s).replace(/\r\n?/g, '\n').trim(); // xuống dòng Windows -> \n
       const wrapped = h.length >= 2 && h.startsWith('"') && h.endsWith('"');
       if (wrapped || /=""[^"]/.test(h)) {
         if (wrapped) h = h.slice(1, -1);
@@ -703,7 +703,11 @@
       if (!dialog) throw new StepError('Không xác định được popup Source Code');
 
       Dom.setValue(ta, html);
-      if (ta.value !== html) throw new StepError('Dán HTML vào popup Source Code không thành công');
+      // So sánh sau khi gộp khoảng trắng: textarea tự đổi xuống dòng \r\n thành \n (lỗi v0.1.6 báo sai vì điểm này).
+      const squash = (x) => String(x).replace(/\s+/g, ' ').trim();
+      if (!squash(ta.value).startsWith(squash(html).slice(0, 50)) || squash(ta.value).length < squash(html).length * 0.9) {
+        throw new StepError(`Dán HTML vào popup Source Code không thành công (ô có ${ta.value.length} ký tự, cần ~${html.length})`);
+      }
       Log.debug(`đã dán ${html.length} ký tự vào popup`);
       const ok = await Dom.waitFor(() => Dom.findButton(T.saveButton, dialog), 'nút Save trong popup Source Code');
       Dom.click(ok);

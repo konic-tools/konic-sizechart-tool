@@ -123,3 +123,7 @@ test('cleanHtml: HTML thật từ CSV của Sheet mẫu không còn "" sau khi �
     assert.ok(!Core.cleanHtml(it.html).startsWith('"'));
   }
 });
+
+test('cleanHtml: đổi xuống dòng \\r\\n thành \\n (textarea cũng tự đổi như vậy)', () => {
+  assert.equal(Core.cleanHtml('<h3>a</h3>\r\n<table>\r\n</table>'), '<h3>a</h3>\n<table>\n</table>');
+});
