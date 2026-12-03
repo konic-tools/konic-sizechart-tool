@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.6 (2026-12-03)
+- Sửa: danh sách tag (checkbox) còn mở và đè lên popup Preview, che nút "Apply bulk update".
+  Giờ tool bấm Escape, bỏ focus, bấm ra ngoài, và chờ danh sách đóng hẳn rồi mới Apply.
+- Bấm đúng nút "Apply bulk update" trong popup Preview (không nhầm với nút ở đầu trang).
+- Xác nhận thành công khi sang trang danh sách Bulk Update hoặc thấy "Your bulk update was created".
+  Ở chế độ tự duyệt, nếu người dùng bấm Discard thì ghi "chưa gắn tag" và chuyển sang dòng sau.
+- Đếm đúng số sản phẩm mẫu trong Preview.
+
 ## 0.1.5 (2026-12-03)
 - Sửa: Description bị trống (#133732). Giờ tool làm đúng thao tác tay: bấm nút `</>` Source code,
   dán HTML vào popup, bấm Save trong popup.

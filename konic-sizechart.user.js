@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Konic Size Chart Tool
 // @namespace    https://github.com/phatnguyen3394/konic-sizechart-tool
-// @version      0.1.5
+// @version      0.1.6
 // @description  1-click: tạo/cập nhật size chart ShopBase từ Google Sheet, rồi gắn tag size chart cho sản phẩm bằng Bulk Update.
 // @author       Konic
 // @match        https://*.onshopbase.com/admin/*
@@ -43,7 +43,7 @@
   // 1. CONFIG
   // ===========================================================================
   const CONFIG = {
-    version: '0.1.5',
+    version: '0.1.6',
     sheet: {
       // Tên cột trong Sheet (so sánh không phân biệt hoa thường, bỏ khoảng trắng 2 đầu).
       styleHeaders: ['product type', 'style'],
@@ -55,6 +55,7 @@
       addPath: '/admin/size-chart/add',
       editPathRe: /\/admin\/size-chart\/edit\/(\d+)/,
       bulkPathRe: /\/admin\/bulk-updates/,
+      bulkListPathRe: /\/admin\/bulk-updates(-v\d+)?\/?$/,
       bulkFallbackPath: '/admin/bulk-updates-v3/new',
       styleMaxLength: 255,
       tagPrefix: 'sc-',
@@ -77,6 +78,7 @@
         previewTitle: 'Preview Bulk Update',
         noMatch: 'No Product matches',
         discardButton: 'Discard',
+        bulkCreatedToast: 'Your bulk update was created',
         emptyList: 'You have no size chart yet',
       },
       placeholder: {
@@ -868,9 +870,11 @@
         });
         return chip || checked;
       }, `tag "${job.tag}" đã được thêm vào Action`, 10000);
-      Dom.pressEnter(tagInput); // đóng danh sách gợi ý nếu còn mở
-      document.body.click();
       Log.info(`Action: Add tags "${job.tag}"`);
+
+      // v0.1.6: đóng hẳn danh sách tag (checkbox) trước khi Apply. v0.1.5 để nó mở,
+      // nó đè lên popup Preview và che nút "Apply bulk update".
+      await Steps.closeTagDropdown(tagInput, want);
 
       // --- Apply + Preview ---
       const applyTop = await Dom.waitFor(() => {
@@ -878,37 +882,91 @@
         return b && !Dom.isDisabled(b) ? b : null;
       }, `nút "${T.applyBulkButton}" (đang bật)`);
       Dom.click(applyTop);
-      const preview = await Dom.waitFor(() => {
-        const t = Dom.findByText(T.previewTitle, { selector: 'h1, h2, h3, h4, p, span, div' });
-        return t ? t.closest('[role="dialog"], .s-modal, .modal, .s-modal-wrapper') || t.parentElement.parentElement : null;
-      }, 'popup Preview Bulk Update');
+      await Dom.waitFor(() => Dom.findByText(T.previewTitle, { selector: 'h1, h2, h3, h4, p, span, div' }), 'popup Preview Bulk Update');
       await Dom.waitSettled(1500);
 
-      if (Dom.findByText(T.noMatch, { root: preview, exact: false })) {
+      if (Dom.findByText(T.noMatch, { exact: false, selector: 'p, span, div, h3, h4' })) {
         job.matched = 0;
-        const discard = Dom.findButton(T.discardButton, preview);
+        const discard = Dom.findButton(T.discardButton);
         if (discard) Dom.click(discard);
         Log.warn(`"${job.style}": Preview báo KHÔNG có sản phẩm nào có Product type = "${job.style}". Không Apply. Kiểm tra lại chữ ở cột Product Type.`);
         return 'skipped';
       }
-      const sampleRows = preview.querySelectorAll('tr, [role="row"]').length;
-      job.matched = sampleRows;
-      Log.info(`"${job.style}": Preview có sản phẩm khớp (thấy ${sampleRows} dòng mẫu)`);
+      // Đếm số dòng mẫu: các ô cột Type có chữ đúng bằng Product Type.
+      const sample = Array.from(document.querySelectorAll('td, span, div, p')).filter(
+        (el) => Dom.isVisible(el) && el.children.length === 0 && Core.textMatches(el.textContent, job.style)
+      ).length;
+      job.matched = sample;
+      Log.info(`"${job.style}": Preview có sản phẩm khớp (thấy ${sample} dòng mẫu)`);
+
+      // Nút Apply trong popup = nút "Apply bulk update" khác với nút ở đầu trang.
+      const modalApply = () =>
+        Array.from(document.querySelectorAll('button, a, [role="button"]')).filter(
+          (el) => el !== applyTop && !applyTop.contains(el) && Dom.isVisible(el) && Core.textMatches(el.textContent, T.applyBulkButton)
+        ).pop() || null;
 
       if (options.confirmApply) {
         Runner.setStatus(`Chờ anh/chị kiểm tra Preview và tự bấm "${T.applyBulkButton}"`);
-        Log.info('Chế độ tự duyệt: chờ người dùng bấm Apply trong Preview');
-        await Dom.waitFor(() => !preview.isConnected || !Dom.isVisible(preview), 'người dùng bấm Apply hoặc Discard', CONFIG.timeout.userApply);
+        Log.info('Chế độ tự duyệt: chờ người dùng bấm Apply (hoặc Discard) trong Preview');
       } else {
-        const applyBtn = await Dom.waitFor(() => {
-          const b = Dom.findButton(T.applyBulkButton, preview);
+        const btn = await Dom.waitFor(() => {
+          const b = modalApply();
           return b && !Dom.isDisabled(b) ? b : null;
         }, `nút "${T.applyBulkButton}" trong Preview`);
-        Dom.click(applyBtn);
-        await Dom.waitFor(() => !preview.isConnected || !Dom.isVisible(preview), 'Bulk update được nhận', CONFIG.timeout.applyDone);
+        Dom.click(btn);
+        Log.debug('đã bấm Apply trong Preview');
       }
-      Log.info(`"${job.style}": đã Apply Bulk update. ShopBase sẽ gắn tag ở nền, có thể mất vài phút.`);
+
+      // Thành công = sang trang danh sách Bulk Update và/hoặc hiện "Your bulk update was created".
+      // Người dùng bấm Discard (popup đóng mà vẫn ở trang tạo) = bỏ qua.
+      let previewGoneAt = 0;
+      const outcome = await Dom.waitFor(() => {
+        if (Dom.findByText(T.bulkCreatedToast, { exact: false, selector: 'div, span, p' })) return 'done';
+        if (SB.bulkListPathRe.test(location.pathname)) return 'done';
+        const open = !!Dom.findByText(T.previewTitle, { selector: 'h1, h2, h3, h4, p, span, div' });
+        if (open) previewGoneAt = 0;
+        else if (!previewGoneAt) previewGoneAt = Date.now();
+        else if (Date.now() - previewGoneAt > 3000) return 'discarded';
+        return null;
+      }, 'trang danh sách Bulk Update / thông báo "Your bulk update was created"', options.confirmApply ? CONFIG.timeout.userApply : CONFIG.timeout.applyDone);
+
+      if (outcome === 'discarded') {
+        Log.warn(`"${job.style}": Preview đã đóng mà không Apply (người dùng bấm Discard?). Size chart đã tạo nhưng CHƯA gắn tag.`);
+        job.message = 'Chưa Apply Bulk update';
+        return 'skipped';
+      }
+      Log.info(`"${job.style}": Bulk update đã được tạo ✔. ShopBase gắn tag ở nền, có thể mất vài phút.`);
       return 'done';
+    },
+
+    /** Đóng danh sách tag đang mở và chờ tới khi nó biến mất thật. */
+    async closeTagDropdown(tagInput, want) {
+      // Danh sách tag = khung tổ tiên gần nhất của checkbox tag vừa tick mà chứa >= 3 checkbox.
+      const findList = () => {
+        const cbs = Array.from(document.querySelectorAll('input[type="checkbox"]')).filter(Dom.isVisible);
+        if (cbs.length < 3) return null;
+        let el = cbs[0].parentElement;
+        for (let i = 0; i < 8 && el; i++, el = el.parentElement) {
+          if (el.querySelectorAll('input[type="checkbox"]').length >= 3 && !el.contains(tagInput)) return el;
+          if (el.contains(tagInput)) break;
+        }
+        return cbs.length >= 3 ? cbs[0].closest('ul, [role="listbox"], div') : null;
+      };
+      const esc = (target) =>
+        ['keydown', 'keyup'].forEach((type) =>
+          target.dispatchEvent(new KeyboardEvent(type, { bubbles: true, key: 'Escape', code: 'Escape', keyCode: 27, which: 27 }))
+        );
+      const neutral = Dom.findByText('Create an Update', { selector: 'h1, h2, h3, div, span' }) || document.querySelector('h1') || document.body;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        if (attempt > 1 && !findList()) break;
+        esc(tagInput);
+        esc(document);
+        tagInput.blur();
+        Dom.click(neutral);
+        await Timer.sleep(400);
+        Log.debug(`đóng danh sách tag: lần ${attempt}`);
+      }
+      await Dom.waitFor(() => !findList(), 'danh sách tag (checkbox) đóng lại', 5000);
     },
   };
 
