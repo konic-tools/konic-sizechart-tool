@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Konic Size Chart Tool
 // @namespace    https://github.com/phatnguyen3394/konic-sizechart-tool
-// @version      0.1.3
+// @version      0.1.4
 // @description  1-click: tạo/cập nhật size chart ShopBase từ Google Sheet, rồi gắn tag size chart cho sản phẩm bằng Bulk Update.
 // @author       Konic
 // @match        https://*.onshopbase.com/admin/*
@@ -43,7 +43,7 @@
   // 1. CONFIG
   // ===========================================================================
   const CONFIG = {
-    version: '0.1.3',
+    version: '0.1.4',
     sheet: {
       // Tên cột trong Sheet (so sánh không phân biệt hoa thường, bỏ khoảng trắng 2 đầu).
       styleHeaders: ['product type', 'style'],
@@ -58,6 +58,8 @@
       bulkFallbackPath: '/admin/bulk-updates-v3/new',
       styleMaxLength: 255,
       tagPrefix: 'sc-',
+      // Chữ trong thông báo lỗi của ShopBase cho biết trùng tên
+      duplicateErrorRe: /already|exist|duplicate|taken|đã tồn tại|trùng/i,
       text: {
         createButton: 'Create Size Chart',
         saveButton: 'Save',
@@ -332,6 +334,7 @@
 
   class StepError extends Error {}
   class StopRequested extends Error {}
+  class FatalError extends Error {} // lỗi phải dừng cả tool, không cho bỏ qua
 
   // ===========================================================================
   // 3. DOM HELPERS
@@ -585,73 +588,33 @@
   };
 
   const Steps = {
-    /** Bước 1: ở trang danh sách, tìm size chart cùng Style. Có thì sửa, chưa có thì tạo mới. */
+    /**
+     * Bước 1: mở trang danh sách, bấm "Create Size Chart".
+     * v0.1.4: chỉ TẠO MỚI, không tìm trước, không cập nhật (theo yêu cầu: tìm trước làm chậm).
+     * Trùng tên chỉ được phát hiện khi ShopBase báo lỗi lúc Save (xem bước fill).
+     */
     async find(job) {
       if (!Nav.onList()) {
-        Log.info(`Mở trang danh sách size chart`);
+        Log.info('Mở trang danh sách size chart');
         await Nav.go(SB.listPath);
       }
       const createBtn = await Dom.waitFor(() => Dom.findButton(T.createButton), `nút "${T.createButton}"`, CONFIG.timeout.pageLoad);
-      Log.debug('chờ danh sách size chart tải xong');
-      await Dom.waitSettled();
-
-      const search = Dom.findInput(SB.placeholder.listSearch);
-      // v0.1.3: KHÔNG tin chữ "You have no size chart yet" nữa. ShopBase hiện chữ này cả lúc danh sách
-      // chưa tải xong, nên v0.1.2 tưởng danh sách trống và tạo trùng size chart. Giờ luôn tìm bằng ô search,
-      // đợi kết quả ổn định, rồi mới kết luận.
-      const findMatches = () =>
-        Array.from(document.querySelectorAll('td, [role="cell"], a, span, div, p')).filter(
-          (el) => Dom.isVisible(el) && el.children.length === 0 && Core.textMatches(el.textContent, job.style)
-        );
-      let matches = [];
-      if (search) {
-        // Chờ danh sách tải xong: có ít nhất 1 dòng, hoặc đã đứng yên đủ lâu.
-        await Timer.sleep(1500);
-        await Dom.waitSettled(1500);
-        Log.debug(`tìm "${job.style}" trong danh sách`);
-        Dom.setValue(search, job.style);
-        Dom.pressEnter(search);
-        await Timer.sleep(1500);
-        await Dom.waitSettled(1500);
-        matches = await Dom.waitFor(() => {
-          const m = findMatches();
-          return m.length ? m : null;
-        }, `size chart "${job.style}" trong kết quả tìm kiếm`, 5000).catch(() => []);
-      } else {
-        Log.warn('Không thấy ô tìm kiếm size chart, chỉ xem trang hiện tại');
-        await Dom.waitSettled(2000);
-        matches = findMatches();
-      }
-      const existing = matches[0] || null;
-      if (matches.length > 1) Log.warn(`Có ${matches.length} size chart cùng Style "${job.style}". Tool sửa cái đầu tiên; nên xóa bớt bản trùng.`);
-      if (!existing) Log.info(`Không thấy size chart "${job.style}" trong danh sách`);
-
-      if (existing) {
-        job.mode = 'update';
-        Log.info(`"${job.style}": đã có size chart, sẽ CẬP NHẬT HTML`);
-        const target = existing.closest('a') || existing.closest('tr, [role="row"]') || existing;
-        Dom.click(target);
-        await Dom.waitFor(() => Nav.onEdit(), 'trang sửa size chart', CONFIG.timeout.pageLoad);
-      } else {
-        job.mode = 'create';
-        Log.info(`"${job.style}": chưa có, sẽ TẠO MỚI. Bấm "${T.createButton}"`);
-        Dom.click(createBtn);
-        await Dom.waitFor(() => Nav.onAdd(), 'trang tạo size chart', CONFIG.timeout.pageLoad);
-      }
+      job.mode = 'create';
+      Log.info(`"${job.style}": bấm "${T.createButton}"`);
+      Dom.click(createBtn);
+      await Dom.waitFor(() => Nav.onAdd(), 'trang tạo size chart', CONFIG.timeout.pageLoad);
       return 'fill';
     },
 
-    /** Bước 2: điền Style (khi tạo mới) + HTML, rồi Save. */
+    /** Bước 2: điền Style + HTML, Save. ShopBase báo trùng tên thì dừng cả tool. */
     async fill(job) {
-      if (!Nav.onAdd() && !Nav.onEdit()) {
-        Log.warn('Không ở trang tạo/sửa, quay lại bước tìm');
+      if (!Nav.onAdd()) {
+        Log.warn('Không ở trang tạo size chart, quay lại bước đầu');
         return 'find';
       }
-      if (job.mode === 'create') {
-        const styleInput = await Dom.waitFor(() => Dom.findInput(SB.placeholder.style), 'ô Style', CONFIG.timeout.pageLoad);
-        Dom.setValue(styleInput, job.style);
-        Log.info(`Điền Style = "${job.style}"`);
-      }
+      const styleInput = await Dom.waitFor(() => Dom.findInput(SB.placeholder.style), 'ô Style', CONFIG.timeout.pageLoad);
+      Dom.setValue(styleInput, job.style);
+      Log.info(`Điền Style = "${job.style}"`);
 
       await Steps.setDescriptionHtml(job.html);
 
@@ -661,23 +624,37 @@
         );
         return b && !Dom.isDisabled(b) ? b : null;
       }, `nút "${T.saveButton}" (đang bật)`);
-      const beforePath = location.pathname;
       Dom.click(saveBtn);
       Log.info(`"${job.style}": đã bấm Save`);
 
-      if (job.mode === 'create') {
-        await Dom.waitFor(() => Nav.onEdit(), 'trang sửa sau khi Save (size chart đã tạo)', CONFIG.timeout.pageLoad);
-      } else {
-        // Sửa: chờ nút Save tắt hoặc thanh "Unsaved changes" biến mất
-        await Dom.waitFor(() => {
-          if (location.pathname !== beforePath) return true;
-          const b = Array.from(document.querySelectorAll('button')).find(
-            (el) => Dom.isVisible(el) && Core.textMatches(el.textContent, T.saveButton) && !el.closest('.tox-dialog, [role="dialog"]')
-          );
-          return !b || Dom.isDisabled(b);
-        }, 'xác nhận đã lưu', CONFIG.timeout.pageLoad);
+      // Chờ 1 trong 2: chuyển sang trang sửa (tạo thành công) hoặc ShopBase hiện lỗi.
+      const result = await Dom.waitFor(() => {
+        if (Nav.onEdit()) return { ok: true };
+        const err = Steps.findSaveError();
+        return err ? { ok: false, err } : null;
+      }, 'kết quả Save (trang sửa hoặc thông báo lỗi)', CONFIG.timeout.pageLoad).catch(() => ({ ok: false, err: null }));
+
+      if (!result.ok) {
+        const detail = result.err ? `ShopBase báo: "${result.err}"` : 'Save không chuyển sang trang sửa';
+        const dup = result.err && SB.duplicateErrorRe.test(result.err);
+        throw new FatalError(
+          dup
+            ? `Đã có size chart tên "${job.style}" rồi. ${detail}. Tool dừng.`
+            : `Không tạo được size chart "${job.style}" (có thể đã có size chart tên này). ${detail}. Tool dừng.`
+        );
       }
       return 'readTag';
+    },
+
+    /** Tìm thông báo lỗi ShopBase hiện ra sau khi Save (toast, chữ đỏ dưới ô nhập...). */
+    findSaveError() {
+      const els = Array.from(document.querySelectorAll('[class*="toast"], [class*="notice"], [class*="error"], [class*="alert"], [role="alert"]'));
+      for (const el of els) {
+        if (!Dom.isVisible(el)) continue;
+        const t = el.textContent.replace(/\s+/g, ' ').trim();
+        if (t && t.length < 300 && !/success/i.test(t)) return t;
+      }
+      return null;
     },
 
     /**
@@ -1016,8 +993,14 @@
             job.message = e.message;
             state.running = false;
             Store.setState(state);
+            job.fatal = e instanceof FatalError;
+            Store.setState(state);
             Log.error(`"${job.style}" lỗi ở bước ${job.step}: ${e.message}`);
-            Runner.setStatus(`Lỗi ở dòng ${job.row} (${job.style}). Xem log, rồi bấm "Thử lại" hoặc "Bỏ qua".`);
+            Runner.setStatus(
+              job.fatal
+                ? `ĐÃ DỪNG: ${e.message}`
+                : `Lỗi ở dòng ${job.row} (${job.style}). Xem log, rồi bấm "Thử lại" hoặc "Bỏ qua".`
+            );
             break;
           }
 
@@ -1207,7 +1190,8 @@
         body += `<div class="list">${(state.jobs || [])
           .map((j, i) => `<div class="item"><div><div>${e(j.style)}</div><div class="meta">Dòng ${j.row}${j.tag ? ' · ' + e(j.tag) : ''}${j.message ? ' · ' + e(j.message) : ''}</div></div><span class="badge b-${j.status}">${Panel.statusLabel(j, i === state.current && running)}</span></div>`)
           .join('')}</div>`;
-        const errored = state.jobs && state.jobs[state.current] && state.jobs[state.current].status === 'error';
+        const cur = state.jobs && state.jobs[state.current];
+        const errored = cur && cur.status === 'error' && !cur.fatal;
         body += `<div class="row">`;
         if (running) body += `<button class="btn danger" id="stop">Dừng</button>`;
         if (!running && errored) body += `<button class="btn primary" id="retry">Thử lại dòng này</button><button class="btn" id="skip">Bỏ qua, chạy tiếp</button>`;

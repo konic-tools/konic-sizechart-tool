@@ -1,6 +1,6 @@
 # Konic Size Chart Tool
 
-Userscript cho Tampermonkey. Bấm 1 lần trong admin ShopBase để tool **tạo hoặc cập nhật size chart từ Google Sheet**, rồi **gắn tag size chart cho sản phẩm bằng Bulk Update**. Tool làm đúng các thao tác mà người dùng vẫn làm tay.
+Userscript cho Tampermonkey. Bấm 1 lần trong admin ShopBase để tool **tạo mới size chart từ Google Sheet**, rồi **gắn tag size chart cho sản phẩm bằng Bulk Update**. Tool làm đúng các thao tác mà người dùng vẫn làm tay.
 
 - Không gọi API, không dùng AI. Tool chỉ bấm và điền trên giao diện admin, bằng phiên đăng nhập sẵn có của người dùng.
 - Không cần mật khẩu, không cần API key. Dữ liệu không đi đâu ngoài Google Sheet và ShopBase.
@@ -12,8 +12,8 @@ Userscript cho Tampermonkey. Bấm 1 lần trong admin ShopBase để tool **t�
 
 | Bước | Thao tác trên ShopBase | Ghi chú |
 |---|---|---|
-| 1. Tìm | Vào **Products > Size Charts**, tìm size chart có Style trùng với cột *Product Type* | Có rồi thì **cập nhật**, chưa có thì **tạo mới** |
-| 2. Điền | Style = *Product Type*, Description = *HTML*, bấm **Save** | HTML được dán thẳng vào trình soạn thảo |
+| 1. Tạo | Vào **Products > Size Charts**, bấm **Create Size Chart** | Chỉ tạo mới, không cập nhật size chart cũ |
+| 2. Điền | Style = *Product Type*, Description = *HTML*, bấm **Save** | ShopBase báo lỗi (ví dụ trùng tên) thì tool **dừng hẳn** và ghi lỗi |
 | 3. Đọc tag | Ở trang sửa, đọc tag mà ShopBase vừa sinh (dạng `sc-…-<Style>-<id>`) | Luôn dùng tag thật, không dùng tag gõ tay |
 | 4. Bulk Update | **Assign to products** → Filter *Product type* *is equal to* \<Product Type\> → Action *Add tags* \<tag\> → **Apply bulk update** → xem Preview → Apply | Preview báo 0 sản phẩm thì **không Apply**, ghi cảnh báo |
 
@@ -60,7 +60,7 @@ Làm trên **Google Chrome** (Edge, Brave cũng được).
 
 1. Vào **Products > Size Charts**. Góc dưới bên phải có nút **⚡ Tạo size chart**.
 2. **Lần đầu**: dán link Google Sheet, bấm **Lưu**. Lần sau tool tự nhớ link (bấm **Tải lại** khi Sheet có thay đổi).
-3. Chọn các size chart cần tạo hoặc cập nhật (mặc định đã chọn tất cả dòng hợp lệ).
+3. Chọn các size chart cần tạo (mặc định đã chọn tất cả dòng hợp lệ).
 4. Muốn tự kiểm tra trước khi gắn tag: tick **"Dừng ở Preview để tôi tự bấm Apply"**.
 5. Bấm **Chạy**. Panel hiện tiến trình từng dòng, kèm log.
 
@@ -69,8 +69,10 @@ Làm trên **Google Chrome** (Edge, Brave cũng được).
 - ❌ Đừng đóng tab admin, đừng thu nhỏ cửa sổ, đừng mở thêm tab admin khác để chạy cùng lúc.
 - Nếu Chrome có **Memory Saver** (Settings → Performance), thêm `onshopbase.com` vào danh sách "Always keep these sites active".
 
-**Khi có lỗi**: tool dừng lại, ghi rõ dòng nào lỗi ở bước nào. Có hai nút:
-- **Thử lại dòng này**: chạy lại dòng đó. Nếu size chart đã được tạo, tool sẽ không tạo trùng.
+**Lỗi trùng tên / ShopBase không cho tạo**: tool dừng hẳn. Kiểm tra lại danh sách size chart rồi bấm **Lượt mới**.
+
+**Lỗi khác**: tool dừng lại, ghi rõ dòng nào lỗi ở bước nào. Có hai nút:
+- **Thử lại dòng này**: chạy lại dòng đó. Nếu size chart đã được tạo ở lần trước, tool làm tiếp từ bước Bulk Update.
 - **Bỏ qua, chạy tiếp**: chuyển sang dòng sau.
 
 Bấm **Tải log** để lưu file log gửi cho người hỗ trợ.

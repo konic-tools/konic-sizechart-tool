@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4 (2026-12-03)
+- Đổi phạm vi: **chỉ tạo mới**, bỏ hẳn nhánh cập nhật và bỏ bước tìm trong danh sách (chậm).
+- Sau khi Save: nếu ShopBase báo lỗi (ví dụ trùng tên) hoặc không chuyển sang trang sửa,
+  tool ghi lỗi "đã có size chart tên này / không tạo được" và **dừng hẳn** (không có nút Bỏ qua).
+
 ## 0.1.3 (2026-12-03)
 - Sửa: sau khi chọn "Add tags", bấm nút **Add** trong popup Add action thì khung ADD TAGS mới hiện (v0.1.2 kẹt ở đây).
 - Sửa: tạo trùng size chart. Chữ "You have no size chart yet" hiện cả lúc danh sách đang tải, nên không dựa vào nó nữa.
